@@ -24,7 +24,7 @@ jobs:
 
       - name: Download source zip
         env:
-          SRC_URL: "https://litter.catbox.moe/yqu2hm.zip"
+          SRC_URL: "https://litter.catbox.moe/87vpyt.zip"
         run: |
           set -e
           curl -L -o src.zip "$SRC_URL"
@@ -52,20 +52,6 @@ jobs:
             echo "❌ pub get failed"
             exit 1
           }
-
-      - name: Patch cactus to remove afterEvaluate
-        working-directory: project
-        run: |
-          set -e
-          for f in $(find "$HOME/.pub-cache" -path "*/cactus-*/android/build.gradle" 2>/dev/null); do
-            echo "Patching $f"
-            # Comment out lines containing afterEvaluate
-            sed -i 's/project\.afterEvaluate/\/\/ project.afterEvaluate/g' "$f"
-            sed -i 's/afterEvaluate {/\/\/ afterEvaluate {/g' "$f"
-            echo "Patched. Last 20 lines:"
-            tail -20 "$f"
-          done
-          echo "Patch step done"
 
       - name: Build APK
         working-directory: project
