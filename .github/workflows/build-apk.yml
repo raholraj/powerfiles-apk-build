@@ -18,27 +18,23 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.29.3'
+          flutter-version: '3.32.0'
           channel: 'stable'
           cache: true
 
-      # 👇 Change this one line whenever you upload a new zip to catbox.
       - name: Download source zip
         env:
-          SRC_URL: "https://litter.catbox.moe/36m8va.zip"
+          SRC_URL: "https://litter.catbox.moe/yqu2hm.zip"
         run: |
           set -e
           curl -L -o src.zip "$SRC_URL"
           mkdir -p project
           unzip -o src.zip -d project
 
-          # Handle both "zip contains pubspec.yaml at root" and
-          # "zip contains a single subfolder that has pubspec.yaml" cases.
           if [ ! -f project/pubspec.yaml ]; then
             DIR=$(find project -name pubspec.yaml -exec dirname {} \; | head -1)
             if [ -z "$DIR" ]; then
-              echo "❌ No pubspec.yaml found anywhere in the zip — wrong URL or corrupted zip?"
-              find project -maxdepth 3
+              echo "❌ No pubspec.yaml found"
               exit 1
             fi
             cp -a "$DIR"/. project/
@@ -46,29 +42,71 @@ jobs:
 
           echo "── pubspec.yaml ──"
           cat project/pubspec.yaml
-          echo "── android/app/build.gradle.kts (sdk lines) ──"
-          grep -E "compileSdk|targetSdk|minSdk" project/android/app/build.gradle.kts || true
-          echo "── android/gradle.properties ──"
+          echo "── gradle.properties ──"
           cat project/android/gradle.properties || true
 
       - name: Get dependencies
         working-directory: project
         run: |
           flutter pub get || {
-            echo "❌ pub get failed — most likely a version conflict between two";
-            echo "   packages' dependency constraints. Read the 'version solving";
-            echo "   failed' message above carefully, it names the exact packages.";
-            exit 1;
+            echo "❌ pub get failed"
+            exit 1
           }
+
+      - name: Patch cactus Android build.gradle (remove afterEvaluate that breaks Flutter plugin)
+        working-directory: project
+        run: |
+          set -e
+          CACTUS_BUILD=$(find ~/.pub-cache -path "*/cactus-*/android/build.gradle" | head -1)
+          if [ -n "$CACTUS_BUILD" ]; then
+            echo "Found cactus build.gradle at $CACTUS_BUILD"
+            # Remove any afterEvaluate blocks that force early evaluation
+            # Keep the file functional by commenting out afterEvaluate sections
+            python3 - <<'PY'
+import re, sys, os
+path = os.environ.get("CACTUS_BUILD") or ""
+# find again
+import glob
+candidates = glob.glob(os.path.expanduser("~/.pub-cache/hosted/pub.dev/cactus-*/android/build.gradle"))
+if not candidates:
+    print("No cactus build.gradle found, skipping patch")
+    sys.exit(0)
+path = candidates[0]
+print("Patching:", path)
+with open(path) as f:
+    content = f.read()
+# Comment out afterEvaluate blocks (simple regex for common patterns)
+new_content = re.sub(
+    r'(project\.afterEvaluate\s*\{[^}]*\})',
+    r'// PATCHED OUT by CI: \1',
+    content,
+    flags=re.DOTALL
+)
+# Also remove any standalone afterEvaluate if present
+new_content = re.sub(
+    r'project\.afterEvaluate\s*\{.*?\}',
+    '// afterEvaluate removed to fix Flutter Gradle plugin evaluation order',
+    new_content,
+    flags=re.DOTALL
+)
+with open(path, "w") as f:
+    f.write(new_content)
+print("Patched successfully")
+print("--- after patch (last 40 lines) ---")
+print("\n".join(new_content.splitlines()[-40:]))
+PY
+          else
+            echo "No cactus android/build.gradle found – ok if version changed"
+          fi
 
       - name: Build APK
         working-directory: project
         run: |
           flutter build apk --release --verbose 2>&1 | tee /tmp/build.log
           find build -name "*.apk" -type f || {
-            echo "❌ Build finished but no APK was produced. Last 100 log lines:";
-            tail -100 /tmp/build.log;
-            exit 1;
+            echo "❌ Build finished but no APK was produced. Last 100 log lines:"
+            tail -100 /tmp/build.log
+            exit 1
           }
 
       - name: Upload build log (always, for debugging)
