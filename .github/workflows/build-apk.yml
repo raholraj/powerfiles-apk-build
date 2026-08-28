@@ -25,7 +25,7 @@ jobs:
       # 👇 Change this one line whenever you upload a new zip to catbox.
       - name: Download source zip
         env:
-          SRC_URL: "https://litter.catbox.moe/39r70j.zip"
+          SRC_URL: "https://litter.catbox.moe/5d6cu3.zip"
         run: |
           set -e
           curl -L -o src.zip "$SRC_URL"
