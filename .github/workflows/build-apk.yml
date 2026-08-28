@@ -1,0 +1,87 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.0'
+          channel: 'stable'
+          cache: true
+
+      # 👇 Change this one line whenever you upload a new zip to catbox.
+      - name: Download source zip
+        env:
+          SRC_URL: "https://litter.catbox.moe/39r70j.zip"
+        run: |
+          set -e
+          curl -L -o src.zip "$SRC_URL"
+          mkdir -p project
+          unzip -o src.zip -d project
+
+          # Handle both "zip contains pubspec.yaml at root" and
+          # "zip contains a single subfolder that has pubspec.yaml" cases.
+          if [ ! -f project/pubspec.yaml ]; then
+            DIR=$(find project -name pubspec.yaml -exec dirname {} \; | head -1)
+            if [ -z "$DIR" ]; then
+              echo "❌ No pubspec.yaml found anywhere in the zip — wrong URL or corrupted zip?"
+              find project -maxdepth 3
+              exit 1
+            fi
+            cp -a "$DIR"/. project/
+          fi
+
+          echo "── pubspec.yaml ──"
+          cat project/pubspec.yaml
+          echo "── android/app/build.gradle.kts (sdk lines) ──"
+          grep -E "compileSdk|targetSdk|minSdk" project/android/app/build.gradle.kts || true
+          echo "── android/gradle.properties ──"
+          cat project/android/gradle.properties || true
+
+      - name: Get dependencies
+        working-directory: project
+        run: |
+          flutter pub get || {
+            echo "❌ pub get failed — most likely a version conflict between two";
+            echo "   packages' dependency constraints. Read the 'version solving";
+            echo "   failed' message above carefully, it names the exact packages.";
+            exit 1;
+          }
+
+      - name: Build APK
+        working-directory: project
+        run: |
+          flutter build apk --release --verbose 2>&1 | tee /tmp/build.log
+          find build -name "*.apk" -type f || {
+            echo "❌ Build finished but no APK was produced. Last 100 log lines:";
+            tail -100 /tmp/build.log;
+            exit 1;
+          }
+
+      - name: Upload build log (always, for debugging)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: /tmp/build.log
+          if-no-files-found: ignore
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: powerfiles-apk
+          path: project/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: warn
