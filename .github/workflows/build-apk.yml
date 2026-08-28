@@ -18,14 +18,14 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.32.0'
+          flutter-version: '3.27.4'
           channel: 'stable'
           cache: true
 
       # 👇 Change this one line whenever you upload a new zip to catbox.
       - name: Download source zip
         env:
-          SRC_URL: "https://litter.catbox.moe/5d6cu3.zip"
+          SRC_URL: "https://litter.catbox.moe/36m8va.zip"
         run: |
           set -e
           curl -L -o src.zip "$SRC_URL"
