@@ -40,30 +40,55 @@ jobs:
             cp -a "$DIR"/. project/
           fi
 
-          echo "── pubspec.yaml ──"
-          cat project/pubspec.yaml
-          echo "── gradle.properties ──"
-          cat project/android/gradle.properties || true
-
       - name: Get dependencies
         working-directory: project
+        run: flutter pub get
+
+      - name: Regenerate Android platform files (fix Gradle evaluation order)
+        working-directory: project
         run: |
-          flutter pub get || {
-            echo "❌ pub get failed"
-            exit 1
-          }
+          set -e
+          # Backup custom native code and keystore
+          mkdir -p /tmp/backup
+          cp -a android/app/src /tmp/backup/ || true
+          cp android/app/debug.keystore /tmp/backup/ 2>/dev/null || true
+          cp android/app/build.gradle.kts /tmp/backup/app_build.gradle.kts.bak 2>/dev/null || true
+
+          # Regenerate Android folder with current Flutter recommended config
+          flutter create . --platforms=android --project-name=powerfiles --org=com.powerfiles
+
+          # Restore custom sources and keystore
+          if [ -d /tmp/backup/src ]; then
+            rm -rf android/app/src
+            cp -a /tmp/backup/src android/app/
+          fi
+          if [ -f /tmp/backup/debug.keystore ]; then
+            cp /tmp/backup/debug.keystore android/app/
+          fi
+
+          # Re-apply important settings from original
+          # Force the flags
+          cat >> android/gradle.properties << 'EOP'
+android.newDsl=false
+android.builtInKotlin=false
+EOP
+
+          echo "── Regenerated settings.gradle.kts ──"
+          cat android/settings.gradle.kts
+          echo "── Regenerated app/build.gradle.kts (first 40 lines) ──"
+          head -40 android/app/build.gradle.kts
 
       - name: Build APK
         working-directory: project
         run: |
           flutter build apk --release --verbose 2>&1 | tee /tmp/build.log
           find build -name "*.apk" -type f || {
-            echo "❌ Build finished but no APK was produced. Last 100 log lines:"
-            tail -100 /tmp/build.log
+            echo "❌ No APK. Last 80 lines:"
+            tail -80 /tmp/build.log
             exit 1
           }
 
-      - name: Upload build log (always, for debugging)
+      - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
         with:
